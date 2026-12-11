@@ -1,14 +1,17 @@
 apache
 argcomplete
 argparse
+autouse
 basenames
 basepath
+cmake
 colcon
 completers
 defaultdict
 deliberatively
 iterdir
 linter
+moltafet
 nargs
 netrc
 noqa
@@ -19,6 +22,7 @@ pytest
 rtype
 scspell
 setuptools
+sidiq
 subparser
 subparsers
 subverb

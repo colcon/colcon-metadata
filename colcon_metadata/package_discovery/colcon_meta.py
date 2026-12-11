@@ -43,11 +43,18 @@ class ColconMetadataDiscovery(PackageDiscoveryExtensionPoint):
             help='The directories containing a `colcon.meta` file or paths to '
                  'arbitrary files containing the same meta information '
                  '(default: ./colcon.meta)')
+        parser.add_argument(
+            '--strict-meta',
+            action='store_true',
+            help='Fail instead of skipping a metadata file which can not '
+                 'be parsed or does not contain valid meta information')
 
     def has_parameters(self, *, args):  # noqa: D102
+        # other verbs might not provide the argument
+        strict = getattr(args, 'strict_meta', False)
         if not args.ignore_user_meta:
             for path in get_metadata_files():
-                self._add(Path(path))
+                self._add(Path(path), strict=strict)
 
         for meta in args.metas or []:
             path = Path(meta)
@@ -58,20 +65,23 @@ class ColconMetadataDiscovery(PackageDiscoveryExtensionPoint):
                 if not path_file.exists():
                     continue
                 path = path_file
-            self._add(path)
+            self._add(path, strict=strict)
 
         # doesn't implement the `discover()` method
         # since `has_parameters()` always returns False
         return False
 
-    def _add(self, meta_path):
+    def _add(self, meta_path, *, strict=False):
         content = meta_path.read_text()
         try:
             data = yaml.safe_load(content)
         except Exception as e:  # noqa: B902 (possible exceptions unclear)
-            logger.warning(
-                "Skipping metadata file '%s' since it failed to parse: %s" %
+            message = (
+                "metadata file '%s' failed to parse: %s" %
                 (meta_path.absolute(), e))
+            if strict:
+                _fail(message)
+            logger.warning('Skipping ' + message)
             return
 
         if data is None:
@@ -79,10 +89,21 @@ class ColconMetadataDiscovery(PackageDiscoveryExtensionPoint):
                 "Empty metadata file '%s'" % meta_path.absolute())
             return
         if not isinstance(data, dict):
-            logger.warning(
-                "Skipping metadata file '%s' since it doesn't contain a dict" %
+            message = (
+                "metadata file '%s' doesn't contain a dict" %
                 meta_path.absolute())
+            if strict:
+                _fail(message)
+            logger.warning('Skipping ' + message)
             return
+
+        if strict:
+            for key in ('names', 'paths'):
+                if key in data and not isinstance(data[key], dict):
+                    _fail(
+                        "metadata file '%s' contains an invalid '%s' "
+                        'value, expected a dict' %
+                        (meta_path.absolute(), key))
 
         logger.info(
             "Using configuration from '%s'" % meta_path.absolute())
@@ -95,3 +116,10 @@ class ColconMetadataDiscovery(PackageDiscoveryExtensionPoint):
                 merge_metadata(
                     metadata_by_path[os.path.realpath(str(path))], value,
                     meta_path.absolute())
+
+
+def _fail(message):
+    logger.error(message)
+    # colcon-core catches exceptions from discovery extensions and
+    # continues with the next one, so strict mode has to exit explicitly
+    raise SystemExit(1)
